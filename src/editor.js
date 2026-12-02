@@ -72,7 +72,8 @@ window.RedactEditor = (() => {
       const lab = document.createElement('b'); lab.textContent = `${cat.label} ${list.length}`;
       b.append(document.createElement('i'), lab);
       b.onclick = () => {
-        remember(); const to = on !== list.length, n = list.filter(c => c.on !== to).length;
+        // counted now, not when the bar was drawn: a waiting tap may have changed a cover since
+        remember(); const to = list.some(c => !c.on), n = list.filter(c => c.on !== to).length;
         for (const c of list) c.on = to;
         changed();
         // a whole category at once is a big change: say so, with a way back
@@ -337,8 +338,9 @@ window.RedactEditor = (() => {
   const DOUBLE_MS = 250;
   let pending = null;
   // Anything else the person does (a category button, Undo, Check and save, another picture, a key) lets a waiting tap
-  // act first, so the two happen in the order they were made.
-  document.addEventListener('pointerdown', e => { if (e.target !== canvas) flushTap(); }, true);
+  // act first, so the two happen in the order they were made. On click, not pointerdown: the tap redraws the category
+  // bar, and a button replaced between its pointerdown and pointerup would never get its click.
+  document.addEventListener('click', e => { if (e.target !== canvas) flushTap(); }, true);
   document.addEventListener('keydown', () => flushTap(), true);
   function flushTap() { const p = pending; if (!p) return; clearTimeout(p.timer); pending = null; if (p.pic === ed.pic) fingerTap(p.pt); }
   function fingerTap(pt) {

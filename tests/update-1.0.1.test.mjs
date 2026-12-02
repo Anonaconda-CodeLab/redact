@@ -92,7 +92,9 @@ test('CodeRabbit PR #3: animated and see-through pictures are redrawn; waiting t
   assert.equal(opaque(new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 0])), false);
   // a waiting finger tap acts before a button, a key, a wheel zoom, a pinch or a pan changes anything
   const e = r('src/editor.js');
-  assert.match(e, /document\.addEventListener\('pointerdown', e => \{ if \(e\.target !== canvas\) flushTap\(\); \}, true\);/);
+  assert.match(e, /document\.addEventListener\('click', e => \{ if \(e\.target !== canvas\) flushTap\(\); \}, true\);/);
+  assert.ok(!/addEventListener\('pointerdown', e => \{ if \(e\.target !== canvas\) flushTap/.test(e), 'not on pointerdown: the bar is redrawn under the finger');
+  assert.match(e, /const to = list\.some\(c => !c\.on\)/, 'the category button counts at the moment it is pressed');
   assert.match(e, /document\.addEventListener\('keydown', \(\) => flushTap\(\), true\);/);
   assert.match(e, /e\.preventDefault\(\); flushTap\(\); cancelAnimationFrame\(anim\);/);
   assert.match(e, /if \(pointers\.size === 2\) \{[^\n]*\n\s*flushTap\(\);/);
