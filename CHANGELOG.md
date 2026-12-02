@@ -5,9 +5,11 @@
   several covers close together, Redact zooms in on that spot instead of guessing ("Zoomed in so you can pick the
   right one"). With a finger, a tap with the Tap tool takes a moment to act, in case it is a double-tap; a mouse click
   acts straight away. The hints under the picture now start with zooming in.
-- **Nothing to cover? The original picture is kept.** When a picture has no covers, no new picture is made: the hidden
-  data is cut out of the original file and the picture itself is kept byte for byte (no loss of quality, the same kind
-  of file), with a clear note saying so. The same checks run as for any other picture.
+- **Nothing to cover? The original picture is kept.** When a still picture has no covers, no new picture is made: the
+  hidden data is cut out of the original file and the picture itself is kept byte for byte (no loss of quality, the
+  same kind of file), with a clear note saying so. The cleaned file must show exactly the same pixels as the original;
+  if it doesn't, and for animated pictures or pictures with see-through parts, a new picture is made as before. The
+  same checks run as for any other picture.
 - **LINE's built-in browser:** pictures can't be saved or shared there, so Redact now shows a note with a button that
   opens it in the phone's own browser.
 - Android: each share uses a folder of its own, so an app that received an earlier picture can't read a later one;

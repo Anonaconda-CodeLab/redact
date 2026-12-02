@@ -191,7 +191,7 @@ window.RedactEditor = (() => {
   }
   function fitted() { const keep = ed.v; fitView(); const v = ed.v; ed.v = keep; return v; }
   const zoomedIn = () => ed.v.s > ed.fit * 1.05;
-  canvas.addEventListener('wheel', e => { if (!ed.pic) return; e.preventDefault(); const r = canvas.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY / 400), e.clientX - r.left, e.clientY - r.top); draw(); }, { passive: false });
+  canvas.addEventListener('wheel', e => { if (!ed.pic) return; e.preventDefault(); flushTap(); cancelAnimationFrame(anim); const r = canvas.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY / 400), e.clientX - r.left, e.clientY - r.top); draw(); }, { passive: false });
 
   // ---------- tools ----------
   const HINTS = {
@@ -246,6 +246,7 @@ window.RedactEditor = (() => {
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, pos(e));
     if (pointers.size === 2) {   // a second finger: whatever the first one started becomes a pinch
+      flushTap();   // a waiting tap acts first, on the view it was made on
       if (ed.drag && ed.drag.mode === 'resize' && ed.drag.moved) { /* keep the resize as it was */ }
       ed.temp = null;
       const [a, b] = [...pointers.values()];
@@ -279,7 +280,7 @@ window.RedactEditor = (() => {
       ed.v.x += m[0] - d.m0[0]; ed.v.y += m[1] - d.m0[1];
       zoomAt(dist / d.d0, m[0], m[1]);
     } else if (d.mode === 'tap' || d.mode === 'pan') {
-      if (d.mode === 'tap' && Math.hypot(sx - d.start[0], sy - d.start[1]) > 8) d.mode = 'pan';
+      if (d.mode === 'tap' && Math.hypot(sx - d.start[0], sy - d.start[1]) > 8) { flushTap(); d.mode = 'pan'; }
       if (d.mode === 'pan') { ed.v.x = d.v0.x + sx - d.start[0]; ed.v.y = d.v0.y + sy - d.start[1]; keepIn(); }
     } else if (d.mode === 'resize') {
       if (!d.moved) { remember(); d.moved = true; }
@@ -335,6 +336,10 @@ window.RedactEditor = (() => {
   // a single tap, once it is known not to be a double-tap
   const DOUBLE_MS = 250;
   let pending = null;
+  // Anything else the person does (a category button, Undo, Check and save, another picture, a key) lets a waiting tap
+  // act first, so the two happen in the order they were made.
+  document.addEventListener('pointerdown', e => { if (e.target !== canvas) flushTap(); }, true);
+  document.addEventListener('keydown', () => flushTap(), true);
   function flushTap() { const p = pending; if (!p) return; clearTimeout(p.timer); pending = null; if (p.pic === ed.pic) fingerTap(p.pt); }
   function fingerTap(pt) {
     const r = fingerHit(...pt);

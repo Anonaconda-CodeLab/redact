@@ -32,6 +32,31 @@ window.RedactSave = (() => {
     return `${base}-redacted.${ext}`;
   }
 
+  // An animated PNG (an acTL chunk before the first IDAT) or WebP (the VP8X animation flag, or ANIM/ANMF chunks).
+  function animated(b) {
+    const u32 = i => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+    const tag = i => String.fromCharCode(b[i], b[i + 1], b[i + 2], b[i + 3]);
+    if (b.length > 16 && b[0] === 0x89 && tag(1) === 'PNG\r') {
+      for (let i = 8; i + 8 <= b.length;) {
+        const t = tag(i + 4);
+        if (t === 'acTL') return true;
+        if (t === 'IDAT' || t === 'IEND') return false;
+        i += 12 + u32(i);
+      }
+      return false;
+    }
+    if (b.length > 20 && tag(0) === 'RIFF' && tag(8) === 'WEBP') {
+      for (let i = 12; i + 8 <= b.length;) {
+        const t = tag(i), n = (b[i + 4] | (b[i + 5] << 8) | (b[i + 6] << 16) | (b[i + 7] << 24)) >>> 0;
+        if (t === 'ANIM' || t === 'ANMF') return true;
+        if (t === 'VP8X' && i + 8 < b.length && (b[i + 8] & 0x02)) return true;
+        i += 8 + n + (n & 1);
+      }
+    }
+    return false;
+  }
+  function opaque(px) { for (let i = 3; i < px.length; i += 4) if (px[i] !== 255) return false; return true; }
+
   async function check(pic) {
     const token = cur = { pic };
     A.show('scrCheck');
@@ -59,7 +84,9 @@ window.RedactSave = (() => {
       // out and copies the picture data byte for byte (no recompression, same quality, same kind of file). The result
       // must show exactly the same pixels; if anything is off, it falls back to a new picture as below.
       let mime = '', ext = '', lossless = false, back = null, painted = [], chk = { ok: true };
-      if (!pic.covers.some(c => c.on)) {
+      // Only for a still picture with no see-through pixels: an animated PNG or WebP keeps frames the editor never shows,
+      // and a fully see-through pixel can keep a colour the screen never shows; both are redrawn instead.
+      if (!pic.covers.some(c => c.on) && !animated(pic.bytes) && opaque(orig.data)) {
         try {
           const det = Clean.detect(pic.bytes);
           if (det.supported && ['jpeg', 'png', 'webp'].includes(det.type)) {
@@ -84,6 +111,7 @@ window.RedactSave = (() => {
           g.putImageData(work, 0, 0);
         }
         const blob = await cv.convertToBlob({ type: mime, quality: 0.92 });
+        cv.width = cv.height = 1;
         if (blob.type !== mime) throw new Error('this browser could not write a ' + (mime === 'image/png' ? 'PNG' : 'JPEG'));
         // the browser's encoder may add blocks of its own (Chrome puts a standard colour profile in every JPEG): the new
         // file goes through Unmarked's cleaner too, which cuts them out without touching the picture data

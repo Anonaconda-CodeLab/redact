@@ -93,7 +93,9 @@ When you tap **Check and save**, Redact:
 letters ("Nothing covered: the original picture kept, hidden data removed"), cuts the hidden data out of the original
 file and keeps the picture itself byte for byte: no loss of quality, the same kind of file (JPEG, PNG or WebP), whatever
 **Save as** is set to. The same checks run: it is looked at again for anything you chose to cover, and the list shows
-what the original carried.
+what the original carried. Animated pictures and pictures with see-through parts are always saved as a new picture
+(their hidden frames or hidden colours are left behind), and so is any picture whose cleaned file wouldn't show exactly
+the same pixels.
 
 Then look at the picture yourself, and tap **Save** or **Share**. Screenshots and other PNG pictures are saved as PNG
 (sharp text), photos as JPEG; **Settings** can change this. The new file gets a plain name such as `redacted-1.jpg`: a
