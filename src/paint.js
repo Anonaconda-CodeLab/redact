@@ -10,6 +10,7 @@
          img: { w, h, data } (RGBA, changed in place); style: { colour: 'black'|'white'|'around', faces: 'solid'|'mosaic' };
          scale: picture pixels to img pixels (1 for the full picture, less for the display copy). rgb null = mosaic.
      check(img, orig, painted, tolerance)  -> { ok, problems: [{ cover, why }] }
+     same(a, b)                             -> true when two RGBA arrays hold exactly the same pixels
          every pixel under a solid cover is its colour (within tolerance: 0 for PNG, more for JPEG), and a mosaic
          changed the face; img is the saved picture decoded again, orig the picture before covering (same size)
      covered(img, painted) -> the pixel count under covers (for the summary) */
@@ -119,5 +120,13 @@
     return n / (N * N);
   }
 
-  root.RedactPaint = { paint, check, around, coverage };
+  // True when two RGBA pixel arrays are identical: the lossless route ("nothing covered") must show exactly the picture
+  // the original showed.
+  function same(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+
+  root.RedactPaint = { paint, check, around, coverage, same };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

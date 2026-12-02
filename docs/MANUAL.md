@@ -48,11 +48,14 @@ Names and addresses can't be recognised as such. Type them in **Find words** and
 
 - **The category bar** above the picture shows what was found. Tap a category to cover all of it, tap again to uncover
   all of it.
+- **Zoom in first** to work on small things: pinch with two fingers, double-tap a spot (double-tap again to zoom back
+  out), or use the mouse wheel. Move the picture with two fingers (or by dragging with Tap).
 - **Tap** (the first tool): tap a cover to remove it, or a dashed outline to cover it. A cover you tap gets corner
-  handles: drag them to make it larger or smaller.
+  handles: drag them to make it larger or smaller. With a finger, a tap takes a moment to act, in case it is a
+  double-tap. When a tap could mean several covers close together, Redact zooms in on that spot instead of guessing
+  ("Zoomed in so you can pick the right one"): tap again.
 - **Box**: drag across anything to cover it.
 - **Brush**: paint over anything, such as a face turned away or a name at an angle. The slider sets the brush size.
-- **Zoom** with two fingers (or the mouse wheel), and move the picture with two fingers (or by dragging with Tap).
 - **Undo** and **Redo** (the arrows) take back any change.
 - **‹ ›** go to the previous and next picture.
 
@@ -86,6 +89,12 @@ When you tap **Check and save**, Redact:
 4. checks that the new file carries no hidden data, and lists what the original carried (where the photo was taken,
    the phone, the date and time).
 
+**Nothing to cover?** When a picture has no covers at all, Redact doesn't make a new picture. It says so in large
+letters ("Nothing covered: the original picture kept, hidden data removed"), cuts the hidden data out of the original
+file and keeps the picture itself byte for byte: no loss of quality, the same kind of file (JPEG, PNG or WebP), whatever
+**Save as** is set to. The same checks run: it is looked at again for anything you chose to cover, and the list shows
+what the original carried.
+
 Then look at the picture yourself, and tap **Save** or **Share**. Screenshots and other PNG pictures are saved as PNG
 (sharp text), photos as JPEG; **Settings** can change this. The new file gets a plain name such as `redacted-1.jpg`: a
 file's name goes with it, and camera names say when a photo was taken. **Settings** can keep the original name instead
@@ -110,7 +119,7 @@ Cover these by hand with **Box** or **Brush**.
 - **Covered straight away**: the categories covered as soon as a picture is opened.
 - **Languages of the text to read**: English, French, Spanish, German and Thai. Numbers, emails and web addresses are
   found in any of them; names in your words need the right language. Each extra language makes reading slower.
-- **Save as**: the same kind as the original, PNG or JPEG.
+- **Save as**: the same kind as the original, PNG or JPEG (a picture with nothing covered always keeps its own kind).
 - **Names of saved pictures**: plain (`redacted-1.jpg`, the default) or the original name with `-redacted` added.
 - **Remember these settings on this device**: without it, settings last until you close Redact.
 

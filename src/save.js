@@ -6,7 +6,9 @@
       PNG), and a mosaic changed the face. If not, it can't be saved.
    4. The saved picture is looked at and read again, as a new picture: anything of a kind the person chose to cover
       that can still be found (and any of their Find words) is listed.
-   5. Unmarked's cleaner lists the hidden data the original carried and confirms the new file carries none. */
+   5. Unmarked's cleaner lists the hidden data the original carried and confirms the new file carries none.
+   With nothing covered, no new picture is made (steps 1-3): the original is cleaned losslessly by Unmarked's cleaner
+   (hidden data cut out, picture data copied byte for byte) and must show exactly the same pixels. */
 window.RedactSave = (() => {
   'use strict';
   const A = RedactApp, $ = A.$, Paint = globalThis.RedactPaint, T = globalThis.RedactText, Clean = globalThis.UnmarkedClean;
@@ -35,38 +37,65 @@ window.RedactSave = (() => {
     A.show('scrCheck');
     $('checkTitle').textContent = 'Checking…'; $('checkSub').textContent = `Picture ${pic.n}`;
     $('checkProgress').hidden = false; $('checkImg').hidden = true; $('saveRow').hidden = true; $('btnCheckNext').hidden = true;
-    $('origNote').hidden = true; $('saveHint').textContent = ''; $('checkList').replaceChildren();
+    $('origNote').hidden = true; $('keptNote').hidden = true; $('saveHint').textContent = ''; $('checkList').replaceChildren();
     if ($('donateCard')) $('donateCard').hidden = true;
     let orig = null, out = null, url = '';
     try {
-      // 1-2: paint into the full-size picture and encode a new file
-      const mime = A.settings.format === 'png' ? 'image/png' : A.settings.format === 'jpeg' ? 'image/jpeg' : pic.type === 'png' ? 'image/png' : 'image/jpeg';
+      // 1-2: the original decoded at full size (the way it shows, turned upright)
       const bm = await createImageBitmap(new Blob([pic.bytes], { type: A.MIME[pic.type] }), { imageOrientation: 'from-image' });
       const W = bm.width, H = bm.height, cv = new OffscreenCanvas(W, H), g = cv.getContext('2d', { willReadFrequently: true });
       g.drawImage(bm, 0, 0); bm.close();
       orig = g.getImageData(0, 0, W, H);
-      // the painted copy lives only until it is encoded, and the full-size canvas is released straight after, so fewer
-      // full-size copies are alive at once on a phone (a 48-megapixel photo is 192 MB a copy)
-      let painted;
-      {
-        const work = new ImageData(new Uint8ClampedArray(orig.data), W, H);
-        painted = Paint.paint({ w: W, h: H, data: work.data }, pic.covers, { colour: A.settings.colour, faces: A.settings.faces }, rand, 1);
-        g.putImageData(work, 0, 0);
+      const decode = async (bytes, type) => {
+        const bk = await createImageBitmap(new Blob([bytes], { type }), { imageOrientation: 'from-image' });
+        if (bk.width !== W || bk.height !== H) { bk.close(); return null; }
+        const c2 = new OffscreenCanvas(W, H), g2 = c2.getContext('2d', { willReadFrequently: true });
+        g2.drawImage(bk, 0, 0);
+        const data = g2.getImageData(0, 0, W, H).data;
+        c2.width = c2.height = 1;
+        return { bitmap: bk, data };
+      };
+      // Nothing covered: no new image is made. The original goes through Unmarked's cleaner, which cuts the hidden data
+      // out and copies the picture data byte for byte (no recompression, same quality, same kind of file). The result
+      // must show exactly the same pixels; if anything is off, it falls back to a new picture as below.
+      let mime = '', ext = '', lossless = false, back = null, painted = [], chk = { ok: true };
+      if (!pic.covers.some(c => c.on)) {
+        try {
+          const det = Clean.detect(pic.bytes);
+          if (det.supported && ['jpeg', 'png', 'webp'].includes(det.type)) {
+            const cleaned = (await Clean.clean(pic.bytes)).bytes;
+            if (token !== cur) return;
+            const d = await decode(cleaned, det.mime);
+            if (d && Paint.same(d.data, orig.data)) { out = cleaned; mime = det.mime; ext = det.ext; lossless = true; back = d.bitmap; }
+            else if (d) d.bitmap.close();
+          }
+        } catch (e) { /* damaged or unusual file: a new picture is made instead */ }
+        if (token !== cur) { if (back) back.close(); return; }
       }
-      const blob = await cv.convertToBlob({ type: mime, quality: 0.92 });
+      if (!lossless) {
+        // covers painted into the full-size picture, and a new file encoded from those pixels alone
+        mime = A.settings.format === 'png' ? 'image/png' : A.settings.format === 'jpeg' ? 'image/jpeg' : pic.type === 'png' ? 'image/png' : 'image/jpeg';
+        ext = mime === 'image/png' ? 'png' : 'jpg';
+        // the painted copy lives only until it is encoded, and the full-size canvas is released straight after, so fewer
+        // full-size copies are alive at once on a phone (a 48-megapixel photo is 192 MB a copy)
+        {
+          const work = new ImageData(new Uint8ClampedArray(orig.data), W, H);
+          painted = Paint.paint({ w: W, h: H, data: work.data }, pic.covers, { colour: A.settings.colour, faces: A.settings.faces }, rand, 1);
+          g.putImageData(work, 0, 0);
+        }
+        const blob = await cv.convertToBlob({ type: mime, quality: 0.92 });
+        if (blob.type !== mime) throw new Error('this browser could not write a ' + (mime === 'image/png' ? 'PNG' : 'JPEG'));
+        // the browser's encoder may add blocks of its own (Chrome puts a standard colour profile in every JPEG): the new
+        // file goes through Unmarked's cleaner too, which cuts them out without touching the picture data
+        out = (await Clean.clean(new Uint8Array(await blob.arrayBuffer()))).bytes;
+        if (token !== cur) return;
+        // 3: decoded again, pixel by pixel
+        const d = await decode(out, mime);
+        if (!d) throw new Error('the new picture came out at the wrong size');
+        back = d.bitmap;
+        chk = Paint.check({ w: W, h: H, data: d.data }, { w: W, h: H, data: orig.data }, painted, mime === 'image/png' ? 0 : 24);
+      }
       cv.width = cv.height = 1;
-      if (blob.type !== mime) throw new Error('this browser could not write a ' + (mime === 'image/png' ? 'PNG' : 'JPEG'));
-      // the browser's encoder may add blocks of its own (Chrome puts a standard colour profile in every JPEG): the new
-      // file goes through Unmarked's cleaner too, which cuts them out without touching the picture data
-      out = (await Clean.clean(new Uint8Array(await blob.arrayBuffer()))).bytes;
-      if (token !== cur) return;
-      // 3: decoded again, pixel by pixel
-      const back = await createImageBitmap(new Blob([out], { type: mime }));
-      const c2 = new OffscreenCanvas(W, H), g2 = c2.getContext('2d', { willReadFrequently: true });
-      g2.drawImage(back, 0, 0);
-      const saved = g2.getImageData(0, 0, W, H).data;
-      c2.width = c2.height = 1;
-      const chk = Paint.check({ w: W, h: H, data: saved }, { w: W, h: H, data: orig.data }, painted, mime === 'image/png' ? 0 : 24);
       orig = null;
       url = URL.createObjectURL(new Blob([out], { type: mime }));
       $('checkImg').src = url; $('checkImg').hidden = false;
@@ -77,7 +106,9 @@ window.RedactSave = (() => {
         item('bad', 'A cover didn\'t come out as it should.', 'Please report this (About → Questions or problems), with the kind of picture and covers. ' + chk.problems.map(p => p.why).join('; '));
         return;
       }
-      item('', nCovers ? `${A.plural(nCovers, 'cover')} painted into the picture.` : 'No covers: the picture is saved without them.', nCovers ? 'Checked pixel by pixel in the new file: the original pixels are gone, not hidden.' : 'Only its hidden data is removed.');
+      $('keptNote').hidden = !lossless;
+      if (lossless) item('', 'Nothing covered, so no new picture was made: the original picture data is copied unchanged.', 'No recompression, the same quality and the same kind of file. Checked: it shows exactly the same picture.');
+      else item('', nCovers ? `${A.plural(nCovers, 'cover')} painted into the picture.` : 'No covers: the picture is saved without them.', nCovers ? 'Checked pixel by pixel in the new file: the original pixels are gone, not hidden.' : 'Only its hidden data is removed.');
       // 4: looked at and read again, as a new picture
       $('checkSub').textContent = `Picture ${pic.n}: reading the new picture again…`;
       const f = await A.find(back); back.close();
@@ -118,7 +149,7 @@ window.RedactSave = (() => {
           $('checkTitle').textContent = 'Ready to save';
         };
         row.append(show, leave); li.querySelector('span').append(row);
-      } else item('', 'Read again: nothing new found in the new picture.', (f.read ? 'Faces, codes, card, ID and phone numbers, emails and your words were looked for again.' : 'Faces and codes were looked for again (text reading isn\'t available in this browser).') + ' Anything you uncovered yourself is left as you chose. Check the picture below yourself as well.');
+      } else item('', 'Read again: nothing new found in the new picture.', (f.read ? 'Faces, codes, card, ID and phone numbers, emails and your words were looked for again.' : 'Faces and codes were looked for again (text reading isn\'t available in this browser).') + ' Anything you uncovered yourself is left as you chose. Look over the picture yourself as well.');
       // 5: hidden data
       let had = [];
       try { had = ((await Clean.inspect(pic.bytes)).findings || []).filter(x => x.keep !== 'always'); } catch (e) { /* unreadable metadata: nothing to list */ }
@@ -127,8 +158,8 @@ window.RedactSave = (() => {
       if (left.length) { $('checkTitle').textContent = 'This picture can\'t be saved'; item('bad', 'The new file still carries hidden data.', left.map(x => x.label).join(', ') + '. Please report this (About → Questions or problems).'); return; }
       const where = had.some(x => PICTURE_FINDINGS.has(x.id) || /gps|location/i.test(x.id + x.label));
       item('', had.length ? `Hidden data removed: ${[...new Set(had.map(x => x.label))].slice(0, 6).join(', ')}${had.length > 6 ? '…' : ''}.` : 'No hidden data: the original had none, and the new file has none either.', had.length && where ? 'Including where the photo was taken.' : 'The new file holds the picture and nothing else.');
-      const name = outName(pic, mime === 'image/png' ? 'png' : 'jpg');
-      item('', `${mime === 'image/png' ? 'PNG' : 'JPEG'}, ${W} × ${H}, ${A.size(out.length)}.`, name);
+      const name = outName(pic, ext);
+      item('', `${{ 'image/png': 'PNG', 'image/jpeg': 'JPEG', 'image/webp': 'WebP' }[mime]}, ${W} × ${H}, ${A.size(out.length)}.`, name);
       cur = { pic, bytes: out, mime, name, saved: false };
       $('checkTitle').textContent = fresh.length ? 'Ready, with something to look at' : 'Ready to save';
       $('checkSub').textContent = `Picture ${pic.n}`;
@@ -155,7 +186,7 @@ window.RedactSave = (() => {
   }
   // The Android app uses Android's "save as" screen, opening in the original's folder. Browsers that let a page open a
   // "save as" dialog (Chrome and Edge on a computer) use it. Others save to their download folder.
-  const TYPES = { 'image/png': { description: 'PNG picture', accept: { 'image/png': ['.png'] } }, 'image/jpeg': { description: 'JPEG picture', accept: { 'image/jpeg': ['.jpg', '.jpeg'] } }, 'text/plain': { description: 'Text file', accept: { 'text/plain': ['.txt'] } } };
+  const TYPES = { 'image/png': { description: 'PNG picture', accept: { 'image/png': ['.png'] } }, 'image/jpeg': { description: 'JPEG picture', accept: { 'image/jpeg': ['.jpg', '.jpeg'] } }, 'image/webp': { description: 'WebP picture', accept: { 'image/webp': ['.webp'] } }, 'text/plain': { description: 'Text file', accept: { 'text/plain': ['.txt'] } } };
   async function saveAs(name, bytes, mime, startIn) {
     try {
       if (NATIVE) { const r = await RedactNative.saveFile(name, bytes, mime, startIn); if (!r.saved) return false; A.toast('Saved.'); return 'saved'; }
@@ -172,31 +203,37 @@ window.RedactSave = (() => {
     } catch (e) { if (!e || e.name !== 'AbortError') A.toast('Could not save: ' + (e && e.message || e)); return false; }
   }
   const canShare = mime => NATIVE || (() => { try { return !!(navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array(1)], 'x', { type: mime })] })); } catch (e) { return false; } })();
-  function saved() {
-    const r = cur; r.saved = true; r.pic.done = true; r.pic.el.classList.add('done');
+  function saved(r) {
+    r.saved = true; r.pic.done = true; r.pic.el.classList.add('done');
+    countUse(cur === r);   // the donation card only on this picture's own screen
+    if (cur !== r) return;
     $('btnSave').textContent = 'Save a copy';
     const next = A.state.pics.find(p => p.found && !p.done && p !== r.pic);
     $('btnCheckNext').hidden = !next;
-    countUse();
   }
-  $('btnSave').onclick = async () => {
-    const r = cur; if (!r || !r.bytes) return;
+  // one hand-over at a time: a second tap on Save or Share waits until the first has finished
+  let busy = false;
+  const once = fn => async () => {
+    const r = cur; if (busy || !r || !r.bytes) return;
+    busy = true; for (const id of ['btnSave', 'btnShare']) $(id).disabled = true;
+    try { await fn(r); } finally { busy = false; for (const id of ['btnSave', 'btnShare']) $(id).disabled = false; }
+  };
+  $('btnSave').onclick = once(async r => {
     const how = await saveAs(r.name, r.bytes, r.mime, r.pic.uri);
-    if (how === 'saved') { $('saveHint').textContent = ''; saved(); }
-    else if (how === 'download') {
+    if (how === 'saved') { if (cur === r) $('saveHint').textContent = ''; saved(r); }
+    else if (how === 'download' && cur === r) {
       $('saveHint').textContent = 'Handed to your browser to download. If it asked and you cancelled, tap Save again.';
       const next = A.state.pics.find(p => p.found && !p.done && p !== r.pic);
       $('btnCheckNext').hidden = !next;
     }
-  };
-  $('btnShare').onclick = async () => {
-    const r = cur; if (!r || !r.bytes) return;
+  });
+  $('btnShare').onclick = once(async r => {
     try {
       if (NATIVE) await RedactNative.share([{ name: r.name, bytes: r.bytes, mime: r.mime }]);
       else await navigator.share({ files: [new File([r.bytes], r.name, { type: r.mime })] });
-      saved();
+      saved(r);
     } catch (e) { if (!e || e.name !== 'AbortError') A.toast('Could not share: ' + (e && e.message || e)); }
-  };
+  });
   function back() {
     if (cur && cur.bytes && !cur.saved && !confirm('Go back without saving? You can check and save again afterwards.')) return;
     const pic = cur && cur.pic; cur = null;
@@ -217,10 +254,11 @@ window.RedactSave = (() => {
   const SUP_KEY = 'redact.support', DONATE_AT = [20, 50, 100];
   const getSup = () => { try { return JSON.parse(localStorage.getItem(SUP_KEY) || '{}') || {}; } catch (e) { return {}; } };
   const putSup = p => { try { localStorage.setItem(SUP_KEY, JSON.stringify(Object.assign(getSup(), p))); } catch (e) {} };
-  function countUse() {
+  function countUse(show) {
     const c = $('donateCard'); if (!c) return;
     const s = getSup(), n = (+s.uses || 0) + 1, m = DONATE_AT.filter(x => n >= x).pop() || 0;
     putSup({ uses: n });
+    if (!show) return;
     c.hidden = !!s.donateDone || !m || (+s.donateSeen || 0) >= m;
     if (!c.hidden) { $('donateN').textContent = n; c.dataset.m = m; }
   }

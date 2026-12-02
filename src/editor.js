@@ -3,7 +3,10 @@
    One picture on a canvas, its covers drawn as they will be saved (painted into a display copy with paint.js), and
    outlines for what was found but isn't covered. Tap a cover to remove it or put it back, drag its corners to resize
    it, draw boxes or paint with the brush; pinch or scroll to zoom, drag with two fingers (or with Tap on empty space)
-   to move. Every change can be undone. */
+   to move. Every change can be undone.
+   With a finger and the Tap tool: a double-tap zooms in (and out again); a single tap waits a moment in case it is the
+   start of a double-tap, so nothing is covered or uncovered by mistake. A tap that could mean several covers close
+   together zooms in on that spot instead of guessing. A mouse click acts straight away. */
 window.RedactEditor = (() => {
   'use strict';
   const A = RedactApp, $ = A.$, Paint = globalThis.RedactPaint;
@@ -15,6 +18,8 @@ window.RedactEditor = (() => {
   // focus: a box to zoom in on (something the check found)
   async function open(pic, focus) {
     const token = ++ed.token;
+    if (pending) { clearTimeout(pending.timer); pending = null; }
+    cancelAnimationFrame(anim);
     ed.pic = pic; ed.sel = null; ed.disp = null;
     if (ed.bmp) { ed.bmp.close(); ed.bmp = null; }
     A.show('scrEdit');
@@ -152,8 +157,9 @@ window.RedactEditor = (() => {
   const center = () => { const r = canvas.getBoundingClientRect(); return [r.width / 2, r.height / 2]; };
 
   // ---------- zoom ----------
+  const MAX_ZOOM = 12;   // times the fitted size
   function zoomAt(f, sx, sy) {
-    const s = Math.max(ed.fit, Math.min(ed.fit * 12, ed.v.s * f));
+    const s = Math.max(ed.fit, Math.min(ed.fit * MAX_ZOOM, ed.v.s * f));
     const [px, py] = toPic(sx, sy);
     ed.v.s = s; ed.v.x = sx - px * s; ed.v.y = sy - py * s;
     keepIn();
@@ -164,16 +170,37 @@ window.RedactEditor = (() => {
     ed.v.x = w <= r.width ? (r.width - w) / 2 : Math.min(0, Math.max(r.width - w, ed.v.x));
     ed.v.y = h <= r.height ? (r.height - h) / 2 : Math.min(0, Math.max(r.height - h, ed.v.y));
   }
+  // moves the view to v smoothly (instantly for people who asked for less motion)
+  let anim = 0;
+  function animateTo(v) {
+    cancelAnimationFrame(anim);
+    const v0 = Object.assign({}, ed.v), t0 = performance.now(), T = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200;
+    const tick = now => {
+      const t = T ? Math.min(1, (now - t0) / T) : 1, e = 1 - (1 - t) ** 3;
+      ed.v = { s: v0.s + (v.s - v0.s) * e, x: v0.x + (v.x - v0.x) * e, y: v0.y + (v.y - v0.y) * e };
+      draw(); if (t < 1) anim = requestAnimationFrame(tick);
+    };
+    anim = requestAnimationFrame(tick);
+  }
+  // the view zoomed in by f with the picture point under (sx, sy) moved to the middle of the canvas
+  function zoomedOn(f, sx, sy) {
+    const keep = Object.assign({}, ed.v), [px, py] = toPic(sx, sy), r = canvas.getBoundingClientRect();
+    ed.v.s = Math.max(ed.fit, Math.min(ed.fit * MAX_ZOOM, ed.v.s * f));
+    ed.v.x = r.width / 2 - px * ed.v.s; ed.v.y = r.height / 2 - py * ed.v.s; keepIn();
+    const v = ed.v; ed.v = keep; return v;
+  }
+  function fitted() { const keep = ed.v; fitView(); const v = ed.v; ed.v = keep; return v; }
+  const zoomedIn = () => ed.v.s > ed.fit * 1.05;
   canvas.addEventListener('wheel', e => { if (!ed.pic) return; e.preventDefault(); const r = canvas.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY / 400), e.clientX - r.left, e.clientY - r.top); draw(); }, { passive: false });
 
   // ---------- tools ----------
   const HINTS = {
-    select: 'Tap a cover to remove it or put it back; drag its corners to resize. Pinch to zoom.',
-    box: 'Drag across anything to cover it. Two fingers move and zoom.',
-    brush: 'Paint over anything to cover it. Two fingers move and zoom.'
+    select: 'Zoom in first (pinch or double-tap) to tap small things exactly. Tap a cover to remove it or put it back; drag its corners to resize.',
+    box: 'Zoom in first (pinch) to cover small things exactly. Drag across anything to cover it; two fingers move and zoom.',
+    brush: 'Zoom in first (pinch) to cover small things exactly. Paint over anything to cover it; two fingers move and zoom.'
   };
   function setTool(t) {
-    ed.tool = t; ed.sel = null;
+    flushTap(); ed.tool = t; ed.sel = null;
     for (const b of $('toolSeg').querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', String(b.dataset.tool === t));
     $('brushSize').hidden = t !== 'brush';
     canvas.classList.toggle('select', t === 'select');
@@ -195,12 +222,27 @@ window.RedactEditor = (() => {
     }
     return best;
   }
+  // What a finger tap at (sx, sy) on the screen means: the cover hit() finds there, unless a fingertip's width either
+  // way would find a different one (several covers close together): then it is ambiguous, unless the picture is already
+  // zoomed in as far as it goes, when the cover at the point itself (or else the nearest) is taken.
+  const FINGER = 9;   // CSS pixels: about how far a fingertip's tap can land from where it was meant
+  function fingerHit(sx, sy) {
+    const at = hit(...toPic(sx, sy)), seen = new Set(at ? [at] : []);
+    for (let k = 0; k < 8; k++) {
+      const a = k * Math.PI / 4, c = hit(...toPic(sx + FINGER * Math.cos(a), sy + FINGER * Math.sin(a)));
+      if (c) seen.add(c);
+    }
+    if (seen.size < 2) return { c: at || [...seen][0] || null };
+    if (ed.v.s >= ed.fit * MAX_ZOOM * 0.99) return { c: at || [...seen][0] };
+    return { ambiguous: true };
+  }
 
   // ---------- pointer handling: one finger uses the tool, two move and zoom ----------
   const pointers = new Map();
   const pos = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   canvas.addEventListener('pointerdown', e => {
     if (!ed.pic || !ed.bmp) return;
+    cancelAnimationFrame(anim);
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, pos(e));
     if (pointers.size === 2) {   // a second finger: whatever the first one started becomes a pinch
@@ -215,7 +257,7 @@ window.RedactEditor = (() => {
     if (ed.tool === 'select') {
       const sel = ed.pic.covers.find(c => c.id === ed.sel);
       const corner = sel && !sel.pts ? corners(sel).findIndex(([hx, hy]) => Math.abs(hx - sx) <= 16 && Math.abs(hy - sy) <= 16) : -1;
-      ed.drag = corner >= 0 ? { mode: 'resize', c: sel, corner, start: [sx, sy], box: { x: sel.x, y: sel.y, w: sel.w, h: sel.h }, moved: false } : { mode: 'tap', start: [sx, sy], v0: Object.assign({}, ed.v) };
+      ed.drag = corner >= 0 ? { mode: 'resize', c: sel, corner, start: [sx, sy], box: { x: sel.x, y: sel.y, w: sel.w, h: sel.h }, moved: false } : { mode: 'tap', start: [sx, sy], v0: Object.assign({}, ed.v), finger: e.pointerType === 'touch' };
     } else if (ed.tool === 'box') {
       ed.drag = { mode: 'box', start: [px, py] };
       ed.temp = { cat: 'hand', on: true, x: px, y: py, w: 0, h: 0 };
@@ -270,9 +312,17 @@ window.RedactEditor = (() => {
     ed.drag = null;
     if (e.type === 'pointercancel') { ed.temp = null; draw(); return; }
     if (d.mode === 'tap') {
-      const c = hit(...toPic(...d.start));
-      if (c) { remember(); c.on = !c.on; ed.sel = c.on && !c.pts ? c.id : null; changed(); }
-      else { ed.sel = null; draw(); }
+      if (!d.finger) { tapAt(hit(...toPic(...d.start))); return; }
+      // a second tap close to a waiting first one: a double-tap, which zooms in, or back out when zoomed in already
+      const p = pending, now = performance.now();
+      if (p && p.pic === ed.pic && now - p.at < DOUBLE_MS && Math.hypot(d.start[0] - p.pt[0], d.start[1] - p.pt[1]) < 30) {
+        clearTimeout(p.timer); pending = null;
+        animateTo(zoomedIn() ? fitted() : zoomedOn(3, ...p.pt));
+        return;
+      }
+      flushTap();
+      const pt = d.start, pic = ed.pic;
+      pending = { pt, pic, at: now, timer: setTimeout(() => { if (pending && pending.pt === pt) { pending = null; if (ed.pic === pic) fingerTap(pt); } }, DOUBLE_MS) };
     } else if (d.mode === 'resize') { if (d.moved) changed(); }
     else if (d.mode === 'box') {
       const t = ed.temp; ed.temp = null;
@@ -282,6 +332,20 @@ window.RedactEditor = (() => {
       clip(t); remember(); t.id = nextId(); t.src = 'brush'; ed.pic.covers.push(t); changed();
     } else draw();
   };
+  // a single tap, once it is known not to be a double-tap
+  const DOUBLE_MS = 250;
+  let pending = null;
+  function flushTap() { const p = pending; if (!p) return; clearTimeout(p.timer); pending = null; if (p.pic === ed.pic) fingerTap(p.pt); }
+  function fingerTap(pt) {
+    const r = fingerHit(...pt);
+    if (!r.ambiguous) { tapAt(r.c); return; }
+    animateTo(zoomedOn(3, ...pt));
+    A.toast('Zoomed in so you can pick the right one.');
+  }
+  function tapAt(c) {
+    if (c) { remember(); c.on = !c.on; ed.sel = c.on && !c.pts ? c.id : null; changed(); }
+    else { ed.sel = null; draw(); }
+  }
   const clip = t => { const x0 = Math.max(0, t.x), y0 = Math.max(0, t.y); t.w = Math.min(ed.pic.w, t.x + t.w) - x0; t.h = Math.min(ed.pic.h, t.y + t.h) - y0; t.x = x0; t.y = y0; };
   let idSeq = 1e6; const nextId = () => ++idSeq;
   canvas.addEventListener('pointerup', up);

@@ -148,7 +148,7 @@ const loaderJs = `<script>window.redactLoading=function(f,t){var b=document.getE
 // the text-reading worker: Flatbed's engine (Tesseract compiled to WebAssembly) and its driver, a classic worker
 const ocrJs = noClose('text reading', `${noMap(src('vendor/tesseract-core-simd-lstm.js'))}\n${src('ocr-engine.js')}`);
 const settings = `const REDACT = ${JSON.stringify({ languages: PROJECT.languages })};`;
-const appJs = noClose('app', [settings, src('picture.js'), src('detect.js'), src('text.js'), src('paint.js'), src('clean.js'), fill(src('native.js')), fill(src('app.js')), src('editor.js'), src('save.js')].join('\n'));
+const appJs = noClose('app', [settings, src('picture.js'), src('detect.js'), src('text.js'), src('paint.js'), src('clean.js'), fill(src('native.js')), fill(src('app.js')), src('editor.js'), src('save.js'), src('line.js')].join('\n'));
 const blocks = [['srcDetect', `<script type="text/plain" id="srcDetect">\n${detectJs}\n</script>`], ['srcOcr', `<script type="text/plain" id="srcOcr">\n${ocrJs}\n</script>`], ...parts];
 const total = blocks.reduce((n, [, b]) => n + b.length, 0);
 let sofar = 0;

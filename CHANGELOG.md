@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.1
+- **Zooming to tap the right thing.** Double-tap a spot to zoom in, and again to zoom back out. When a tap could mean
+  several covers close together, Redact zooms in on that spot instead of guessing ("Zoomed in so you can pick the
+  right one"). With a finger, a tap with the Tap tool takes a moment to act, in case it is a double-tap; a mouse click
+  acts straight away. The hints under the picture now start with zooming in.
+- **Nothing to cover? The original picture is kept.** When a picture has no covers, no new picture is made: the hidden
+  data is cut out of the original file and the picture itself is kept byte for byte (no loss of quality, the same kind
+  of file), with a clear note saying so. The same checks run as for any other picture.
+- **LINE's built-in browser:** pictures can't be saved or shared there, so Redact now shows a note with a button that
+  opens it in the phone's own browser.
+- Android: each share uses a folder of its own, so an app that received an earlier picture can't read a later one;
+  Save and Share now handle one tap at a time.
+
 ## 1.0.0
 First release of Redact: cover faces, number plates, house numbers, names, card and ID numbers, email addresses, phone
 numbers, QR codes and barcodes in photos and screenshots, entirely on your device. The covers become part of the
@@ -7,7 +20,7 @@ picture: before a picture can be saved, the pixels under every cover are checked
 blurred edges of JPEG covers), the picture is read again for anything left uncovered, and it is saved without hidden
 data. These checks help, but look at every picture yourself before you share it. Web app at
 redact.anonacondacodelab.com and an Android app with no internet permission. Reviewed privately and by CodeRabbit
-before release. (Everything in 0.1.0 and 0.2.0 below, plus the Android download page.)
+before release. Everything in the test versions 0.1.0 and 0.2.0 is included, plus the Android download page.
 
 ## 0.2.0
 - The editor (test build, not released). Redact now covers pictures and saves them:
