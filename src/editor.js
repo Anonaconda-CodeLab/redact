@@ -60,19 +60,34 @@ window.RedactEditor = (() => {
   // ---------- the category bar ----------
   function bar() {
     const pic = ed.pic, by = {};
+    // The same categories as the buttons already there (covering or uncovering never changes which): update them in
+    // place, so a button being pressed is never replaced before its click arrives.
+    const ids = A.CATS.concat(A.EXTRA).filter(cat => pic.covers.some(c => c.cat === cat.id)).map(cat => cat.id);
+    const have = [...$('catBar').children].map(b => b.dataset.cat || '');
+    if (ids.length && ids.join() === have.join()) {
+      for (const b of $('catBar').children) {
+        const list = pic.covers.filter(c => c.cat === b.dataset.cat), on = list.filter(c => c.on).length;
+        b.setAttribute('aria-pressed', on === list.length ? 'true' : on ? 'mixed' : 'false');
+        b.title = on === list.length ? 'Covered: tap to uncover all' : 'Tap to cover all';
+        b.querySelector('b').textContent = `${b.dataset.label} ${list.length}`;
+      }
+      return;
+    }
     for (const c of pic.covers) (by[c.cat] = by[c.cat] || []).push(c);
     const chips = [];
     for (const cat of A.CATS.concat(A.EXTRA)) {
       const list = by[cat.id]; if (!list) continue;
       const on = list.filter(c => c.on).length;
       const b = document.createElement('button'); b.type = 'button'; b.className = 'cat-chip';
+      b.dataset.cat = cat.id; b.dataset.label = cat.label;
       b.style.color = `var(--c-${cat.id})`;
       b.setAttribute('aria-pressed', on === list.length ? 'true' : on ? 'mixed' : 'false');
       b.title = on === list.length ? 'Covered: tap to uncover all' : 'Tap to cover all';
       const lab = document.createElement('b'); lab.textContent = `${cat.label} ${list.length}`;
       b.append(document.createElement('i'), lab);
       b.onclick = () => {
-        // counted now, not when the bar was drawn: a waiting tap may have changed a cover since
+        // the covers as they are now, not when the bar was drawn: a waiting tap may have changed one since
+        const list = ed.pic.covers.filter(c => c.cat === cat.id);
         remember(); const to = list.some(c => !c.on), n = list.filter(c => c.on !== to).length;
         for (const c of list) c.on = to;
         changed();
@@ -256,9 +271,16 @@ window.RedactEditor = (() => {
     }
     if (pointers.size > 2) return;
     const [sx, sy] = pos(e), [px, py] = toPic(sx, sy);
-    if (ed.tool === 'select') {
+    const handle = () => {
       const sel = ed.pic.covers.find(c => c.id === ed.sel);
-      const corner = sel && !sel.pts ? corners(sel).findIndex(([hx, hy]) => Math.abs(hx - sx) <= 16 && Math.abs(hy - sy) <= 16) : -1;
+      return [sel, sel && !sel.pts ? corners(sel).findIndex(([hx, hy]) => Math.abs(hx - sx) <= 16 && Math.abs(hy - sy) <= 16) : -1];
+    };
+    // A waiting finger tap acts first, unless this press could be the second tap of a double-tap (a finger, close by,
+    // not on a resize handle): a mouse, another tool, a press elsewhere or a corner drag comes after it.
+    if (pending && (e.pointerType !== 'touch' || ed.tool !== 'select' || handle()[1] >= 0 ||
+        Math.hypot(sx - pending.pt[0], sy - pending.pt[1]) >= 30)) flushTap();
+    if (ed.tool === 'select') {
+      const [sel, corner] = handle();
       ed.drag = corner >= 0 ? { mode: 'resize', c: sel, corner, start: [sx, sy], box: { x: sel.x, y: sel.y, w: sel.w, h: sel.h }, moved: false } : { mode: 'tap', start: [sx, sy], v0: Object.assign({}, ed.v), finger: e.pointerType === 'touch' };
     } else if (ed.tool === 'box') {
       ed.drag = { mode: 'box', start: [px, py] };
@@ -338,9 +360,9 @@ window.RedactEditor = (() => {
   const DOUBLE_MS = 250;
   let pending = null;
   // Anything else the person does (a category button, Undo, Check and save, another picture, a key) lets a waiting tap
-  // act first, so the two happen in the order they were made. On click, not pointerdown: the tap redraws the category
-  // bar, and a button replaced between its pointerdown and pointerup would never get its click.
-  document.addEventListener('click', e => { if (e.target !== canvas) flushTap(); }, true);
+  // act first, so the two happen in the order they were made. Safe on pointerdown: the category bar updates its
+  // buttons in place, so the button being pressed stays the same one.
+  document.addEventListener('pointerdown', e => { if (e.target !== canvas) flushTap(); }, true);
   document.addEventListener('keydown', () => flushTap(), true);
   function flushTap() { const p = pending; if (!p) return; clearTimeout(p.timer); pending = null; if (p.pic === ed.pic) fingerTap(p.pt); }
   function fingerTap(pt) {

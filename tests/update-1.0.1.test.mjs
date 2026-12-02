@@ -92,9 +92,13 @@ test('CodeRabbit PR #3: animated and see-through pictures are redrawn; waiting t
   assert.equal(opaque(new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 0])), false);
   // a waiting finger tap acts before a button, a key, a wheel zoom, a pinch or a pan changes anything
   const e = r('src/editor.js');
-  assert.match(e, /document\.addEventListener\('click', e => \{ if \(e\.target !== canvas\) flushTap\(\); \}, true\);/);
-  assert.ok(!/addEventListener\('pointerdown', e => \{ if \(e\.target !== canvas\) flushTap/.test(e), 'not on pointerdown: the bar is redrawn under the finger');
-  assert.match(e, /const to = list\.some\(c => !c\.on\)/, 'the category button counts at the moment it is pressed');
+  assert.match(e, /document\.addEventListener\('pointerdown', e => \{ if \(e\.target !== canvas\) flushTap\(\); \}, true\);/);
+  // safe because the category bar updates its buttons in place: a pressed button is never replaced before its click
+  assert.match(e, /if \(ids\.length && ids\.join\(\) === have\.join\(\)\) \{[\s\S]*?return;\n    \}/);
+  assert.match(e, /const list = ed\.pic\.covers\.filter\(c => c\.cat === cat\.id\);\n\s*remember\(\); const to = list\.some\(c => !c\.on\)/, 'counted when pressed');
+  // on the canvas: a mouse, another tool, a press elsewhere or a resize handle lets the waiting tap act first
+  assert.match(e, /if \(pending && \(e\.pointerType !== 'touch' \|\| ed\.tool !== 'select' \|\| handle\(\)\[1\] >= 0 \|\|\n\s*Math\.hypot\(sx - pending\.pt\[0\], sy - pending\.pt\[1\]\) >= 30\)\) flushTap\(\);/);
+  assert.match(e, /flushTap\(\);\n    if \(ed\.tool === 'select'\) \{\n      const \[sel, corner\] = handle\(\);/, 'the handle is looked up again after the tap acted');
   assert.match(e, /document\.addEventListener\('keydown', \(\) => flushTap\(\), true\);/);
   assert.match(e, /e\.preventDefault\(\); flushTap\(\); cancelAnimationFrame\(anim\);/);
   assert.match(e, /if \(pointers\.size === 2\) \{[^\n]*\n\s*flushTap\(\);/);
